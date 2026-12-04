@@ -4,6 +4,17 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
+# Social-card tags name this repository's own canonical address.  Link previews
+# read them and the page never requests them; the offline scan removes exactly
+# these tags and requires each to appear once.
+CANONICAL_URL = "https://aariv.xyz/elliptical-gear-lab/"
+PREVIEW_URL = CANONICAL_URL + "docs/og-preview.png"
+SOCIAL_CARD_TAGS = (
+    '<meta property="og:url" content="' + CANONICAL_URL + '">',
+    '<meta property="og:image" content="' + PREVIEW_URL + '">',
+    '<meta name="twitter:image" content="' + PREVIEW_URL + '">',
+)
+
 
 class TestDocumentationHonesty(unittest.TestCase):
     @classmethod
@@ -77,9 +88,13 @@ class TestDocumentationHonesty(unittest.TestCase):
         for pattern in external_patterns:
             with self.subTest(pattern=pattern):
                 self.assertIsNone(re.search(pattern, self.html, flags=re.IGNORECASE))
+        remainder = self.html
+        for tag in SOCIAL_CARD_TAGS:
+            self.assertEqual(remainder.count(tag), 1, tag)
+            remainder = remainder.replace(tag, "")
         # The SVG namespace URI is an identifier, not a fetched dependency.  It is
-        # the only URL-like string permitted in the file.
-        urls = re.findall(r"https?://[^\"'\s<>]+", self.html)
+        # the only URL-like string permitted outside the social-card tags.
+        urls = re.findall(r"https?://[^\"'\s<>]+", remainder)
         self.assertTrue(all(url == "http://www.w3.org/2000/svg" for url in urls), urls)
 
     def test_html_contains_required_interactions(self):
