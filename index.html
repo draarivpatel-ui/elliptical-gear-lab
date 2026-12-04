@@ -1,0 +1,680 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EllipticalGearLab — Confocal Non-Circular Gear Studio</title>
+<style>
+  :root {
+    color-scheme: light;
+    --ink: #17202a;
+    --muted: #5d6b79;
+    --panel: #ffffff;
+    --paper: #f4f1ea;
+    --line: #d6d0c4;
+    --driver: #d94f32;
+    --driven: #2f70b7;
+    --accent: #0b7a66;
+    --warn: #a45b00;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    background: var(--paper);
+    color: var(--ink);
+  }
+  header {
+    padding: 22px clamp(16px, 4vw, 44px) 12px;
+    border-bottom: 1px solid var(--line);
+    background: #fffaf0;
+  }
+  h1 { margin: 0 0 6px; font-size: clamp(1.35rem, 3vw, 2.2rem); letter-spacing: -0.02em; }
+  header p { margin: 0; max-width: 1000px; color: var(--muted); line-height: 1.45; }
+  main { padding: 18px clamp(12px, 3vw, 36px) 30px; }
+  .layout {
+    display: grid;
+    grid-template-columns: minmax(320px, 1fr) 310px;
+    gap: 16px;
+    align-items: start;
+  }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    box-shadow: 0 2px 12px rgba(40, 30, 10, 0.06);
+    overflow: hidden;
+  }
+  .card h2 {
+    margin: 0;
+    padding: 12px 14px;
+    font-size: 1rem;
+    border-bottom: 1px solid var(--line);
+    background: #fbf8f1;
+  }
+  canvas { display: block; width: 100%; height: auto; background: #fff; }
+  #plot { border-top: 1px solid var(--line); }
+  .controls { padding: 14px; display: grid; gap: 13px; }
+  .button-row { display: flex; flex-wrap: wrap; gap: 8px; }
+  button {
+    border: 1px solid #9f9686;
+    background: #fffdf8;
+    color: var(--ink);
+    border-radius: 8px;
+    padding: 8px 11px;
+    font-weight: 650;
+    cursor: pointer;
+  }
+  button:hover { background: #f3eadb; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: white; }
+  button.primary:hover { filter: brightness(0.94); }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
+  label { display: grid; gap: 5px; font-size: 0.92rem; color: var(--muted); }
+  input[type="range"] { width: 100%; accent-color: var(--accent); }
+  .readouts {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .readout {
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 9px;
+    background: #fffdf8;
+    min-height: 62px;
+  }
+  .readout b { display: block; font-size: 0.76rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+  .readout span { display: block; margin-top: 5px; font-variant-numeric: tabular-nums; font-size: 1.02rem; }
+  .equation {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    background: #f7f2e8;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 9px;
+    font-size: 0.82rem;
+    overflow-wrap: anywhere;
+  }
+  .note { color: var(--muted); font-size: 0.88rem; line-height: 1.42; margin: 0; }
+  .demo-status {
+    border-left: 4px solid var(--accent);
+    padding: 8px 10px;
+    background: #eef8f5;
+    color: #174f45;
+    font-weight: 650;
+  }
+  footer { padding: 0 clamp(16px, 4vw, 44px) 24px; color: var(--muted); font-size: 0.86rem; }
+  @media (max-width: 900px) {
+    .layout { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>EllipticalGearLab</h1>
+  <p>Offline interactive studio for a confocal focal-pivot elliptical gear pair. The input and output counter-rotate; plotted ratios are positive magnitudes. No network, font, library, image, or CDN dependency is used.</p>
+</header>
+<main>
+  <div class="layout">
+    <section class="card" aria-label="meshing gear animation and ratio plot">
+      <h2>Meshing focal-pivot pair</h2>
+      <canvas id="stage" width="960" height="600"></canvas>
+      <canvas id="plot" width="960" height="230" aria-label="speed and torque ratio plot"></canvas>
+    </section>
+    <aside class="card" aria-label="studio controls">
+      <h2>Studio controls</h2>
+      <div class="controls">
+        <div class="button-row">
+          <button id="playPause" class="primary" type="button">Pause</button>
+          <button id="reset" type="button">Reset angle</button>
+          <button id="exportSvg" type="button">Export SVG frame</button>
+        </div>
+        <div class="button-row">
+          <button id="judgeDemo" type="button">Start 30 s judge demo</button>
+          <button id="cancelDemo" type="button" disabled>Cancel demo</button>
+          <button id="replayDemo" type="button">Replay demo</button>
+        </div>
+        <div id="demoStatus" class="demo-status" hidden>Judge demo running</div>
+        <label>Animation speed <span id="speedText">12 input rpm</span>
+          <input id="speed" type="range" min="1" max="36" step="1" value="12">
+        </label>
+        <label>Input scrub angle <span id="scrubText">0.0°</span>
+          <input id="scrub" type="range" min="0" max="720" step="0.1" value="0">
+        </label>
+        <div class="readouts">
+          <div class="readout"><b>Input θ</b><span id="thetaOut">0.000°</span></div>
+          <div class="readout"><b>Output magnitude ψ</b><span id="psiOut">0.000°</span></div>
+          <div class="readout"><b>Speed ratio ω₂/ω₁</b><span id="ratioOut">1.941176×</span></div>
+          <div class="readout"><b>Ideal torque ratio T₂/T₁</b><span id="torqueOut">0.515152×</span></div>
+          <div class="readout"><b>r₁ + r₂ error</b><span id="centerOut">0.000e+0 mm</span></div>
+          <div class="readout"><b>Max/min swing</b><span>3.768166×</span></div>
+        </div>
+        <div class="equation">tan(ψ/2)=((1+e)/(1-e))·tan(θ/2)<br>ω₂/ω₁=(1-e²)/(1+e²-2e·cos θ)<br>r₁(θ)+r₂(ψ)=2a, C=2a=70 mm</div>
+        <p class="note">The scalloped teeth use equal arc-length spacing. Their narrow positive crests sit inside broad, deeper mating spaces; this is a transparent variable-ratio demonstrator tooth form, not a rated power-transmission tooth form.</p>
+      </div>
+    </aside>
+  </div>
+</main>
+<footer>
+  EllipticalGearLab is local-only. The exported SVG is generated in memory and downloaded by the browser without contacting a server.
+</footer>
+<script>
+'use strict';
+
+const TAU = 2 * Math.PI;
+const A = 35.0;
+const ECC = 0.32;
+const TEETH = 25;
+const CENTER_DISTANCE = 2 * A;
+const TOOTH_ADDENDUM = 0.65;
+const TOOTH_DEDENDUM = 1.15;
+const TOOTH_WIDTH_FRACTION = 0.34;
+const TOOTH_TRANSITION_FRACTION = 0.10;
+const OUTLINE_SAMPLES = 1200;
+const POST_RADIUS = 5.0;
+const BORE_RADIUS = POST_RADIUS + 0.35;
+const PLATE = { length: 136, width: 82 };
+
+const stage = document.getElementById('stage');
+const stageCtx = stage.getContext('2d');
+const plot = document.getElementById('plot');
+const plotCtx = plot.getContext('2d');
+const playPauseButton = document.getElementById('playPause');
+const resetButton = document.getElementById('reset');
+const exportButton = document.getElementById('exportSvg');
+const judgeButton = document.getElementById('judgeDemo');
+const cancelButton = document.getElementById('cancelDemo');
+const replayButton = document.getElementById('replayDemo');
+const demoStatus = document.getElementById('demoStatus');
+const speedInput = document.getElementById('speed');
+const speedText = document.getElementById('speedText');
+const scrubInput = document.getElementById('scrub');
+const scrubText = document.getElementById('scrubText');
+const thetaOut = document.getElementById('thetaOut');
+const psiOut = document.getElementById('psiOut');
+const ratioOut = document.getElementById('ratioOut');
+const torqueOut = document.getElementById('torqueOut');
+const centerOut = document.getElementById('centerOut');
+
+function focalRadius(angle) {
+  return A * (1 - ECC * ECC) / (1 - ECC * Math.cos(angle));
+}
+
+function drivenAngle(theta) {
+  const k = (1 + ECC) / (1 - ECC);
+  const turns = Math.floor(theta / TAU);
+  const rem = theta - turns * TAU;
+  return 2 * Math.atan2(k * Math.sin(0.5 * rem), Math.cos(0.5 * rem)) + turns * TAU;
+}
+
+function velocityRatio(theta) {
+  return (1 - ECC * ECC) / (1 + ECC * ECC - 2 * ECC * Math.cos(theta));
+}
+
+function completeEllipticE() {
+  const panels = 2048;
+  const hi = Math.PI / 2;
+  const h = hi / panels;
+  let total = Math.sqrt(1) + Math.sqrt(1 - ECC * ECC);
+  let odd = 0;
+  let even = 0;
+  for (let i = 1; i < panels; i++) {
+    const s = Math.sin(i * h);
+    const value = Math.sqrt(1 - ECC * ECC * s * s);
+    if (i % 2) odd += value; else even += value;
+  }
+  return (h / 3) * (total + 4 * odd + 2 * even);
+}
+
+function buildArcTable() {
+  const nodes = 4096;
+  const step = TAU / nodes;
+  const b = A * Math.sqrt(1 - ECC * ECC);
+  const betaTable = [];
+  const rawCumulative = [0];
+  let previous = Math.sqrt(1 - ECC * ECC);
+  for (let i = 0; i <= nodes; i++) {
+    const u = i * step;
+    const x = A * ECC + A * Math.cos(u);
+    const y = b * Math.sin(u);
+    let beta = Math.atan2(y, x);
+    if (i === nodes) beta = TAU;
+    else if (beta < 0) beta += TAU;
+    betaTable.push(beta);
+    if (i > 0) {
+      const current = Math.sqrt(1 - ECC * ECC * Math.cos(u) * Math.cos(u));
+      rawCumulative.push(rawCumulative[i - 1] + 0.5 * (previous + current) * step);
+      previous = current;
+    }
+  }
+  const perimeter = 4 * A * completeEllipticE();
+  const scale = perimeter / (A * rawCumulative[nodes]);
+  const cumulative = rawCumulative.map(v => v * scale * A);
+  return { betaTable, cumulative, perimeter, nodes };
+}
+
+const arcTable = buildArcTable();
+const CIRCULAR_PITCH = arcTable.perimeter / TEETH;
+
+function arcLengthFromBeta(beta) {
+  let x = beta % TAU;
+  if (x < 0) x += TAU;
+  const table = arcTable.betaTable;
+  let lo = 0;
+  let hi = table.length - 1;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if (table[mid] <= x) lo = mid; else hi = mid;
+  }
+  const span = table[hi] - table[lo];
+  const fraction = span === 0 ? 0 : (x - table[lo]) / span;
+  return arcTable.cumulative[lo] * (1 - fraction) + arcTable.cumulative[hi] * fraction;
+}
+
+function smoothstep01(value) {
+  const t = Math.min(1, Math.max(0, value));
+  return t * t * (3 - 2 * t);
+}
+
+function fractional(x) {
+  return x - Math.floor(x);
+}
+
+function toothOffsetAtArc(arc) {
+  const q = fractional(arc / CIRCULAR_PITCH);
+  const d = Math.min(q, 1 - q);
+  const hw = 0.5 * TOOTH_WIDTH_FRACTION;
+  const tr = TOOTH_TRANSITION_FRACTION;
+  if (d <= hw) return TOOTH_ADDENDUM;
+  if (d >= hw + tr) return -TOOTH_DEDENDUM;
+  return TOOTH_ADDENDUM + (-TOOTH_DEDENDUM - TOOTH_ADDENDUM) * smoothstep01((d - hw) / tr);
+}
+
+function buildOutline(toothed) {
+  const points = [];
+  for (let i = 0; i < OUTLINE_SAMPLES; i++) {
+    const beta = TAU * i / OUTLINE_SAMPLES;
+    let radius = focalRadius(beta);
+    if (toothed) radius += toothOffsetAtArc(arcLengthFromBeta(beta));
+    points.push([radius * Math.cos(beta), radius * Math.sin(beta)]);
+  }
+  return points;
+}
+
+const gearOutline = buildOutline(true);
+const pitchOutline = buildOutline(false);
+
+function rotatePoint(point, angle) {
+  const c = Math.cos(angle);
+  const s = Math.sin(angle);
+  return [point[0] * c - point[1] * s, point[0] * s + point[1] * c];
+}
+
+function transformPoints(points, angle, tx, ty) {
+  const c = Math.cos(angle);
+  const s = Math.sin(angle);
+  return points.map(p => [p[0] * c - p[1] * s + tx, p[0] * s + p[1] * c + ty]);
+}
+
+function drawPath(ctx, points, fill, stroke, lineWidth, projection) {
+  ctx.beginPath();
+  points.forEach((p, index) => {
+    const q = projection(p[0], p[1]);
+    if (index === 0) ctx.moveTo(q[0], q[1]); else ctx.lineTo(q[0], q[1]);
+  });
+  ctx.closePath();
+  if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+  if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lineWidth; ctx.stroke(); }
+}
+
+function circlePath(ctx, x, y, radius, fill, stroke, width, projection) {
+  const p = projection(x, y);
+  ctx.beginPath();
+  ctx.arc(p[0], p[1], radius * projection.scale, 0, TAU);
+  if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+  if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = width; ctx.stroke(); }
+}
+
+function line(ctx, x1, y1, x2, y2, color, width, projection, dash) {
+  const a = projection(x1, y1);
+  const b = projection(x2, y2);
+  ctx.save();
+  if (dash) ctx.setLineDash(dash);
+  ctx.beginPath();
+  ctx.moveTo(a[0], a[1]);
+  ctx.lineTo(b[0], b[1]);
+  ctx.strokeStyle = color;
+  ctx.lineWidth = width;
+  ctx.stroke();
+  ctx.restore();
+}
+
+function text(ctx, value, x, y, color, size, align = 'left') {
+  ctx.fillStyle = color;
+  ctx.font = `${size}px ui-sans-serif, system-ui, sans-serif`;
+  ctx.textAlign = align;
+  ctx.textBaseline = 'middle';
+  ctx.fillText(value, x, y);
+}
+
+function drawStage(theta) {
+  const w = stage.width;
+  const h = stage.height;
+  const ctx = stageCtx;
+  ctx.clearRect(0, 0, w, h);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, w, h);
+
+  const scale = 4.55;
+  const cx = w / 2;
+  const cy = 265;
+  const projection = (x, y) => [cx + x * scale, cy - y * scale];
+  projection.scale = scale;
+
+  // Tabletop plate, shown in plan view.
+  ctx.save();
+  ctx.beginPath();
+  const px = projection(-PLATE.length / 2, PLATE.width / 2);
+  ctx.rect(px[0], px[1], PLATE.length * scale, PLATE.width * scale);
+  ctx.fillStyle = '#e4ded2';
+  ctx.fill();
+  ctx.strokeStyle = '#8f8678';
+  ctx.lineWidth = 1.6;
+  ctx.stroke();
+  ctx.restore();
+
+  // Axle posts underneath the gears.
+  circlePath(ctx, -A, 0, POST_RADIUS, '#a79d8e', '#61584d', 1.2, projection);
+  circlePath(ctx, A, 0, POST_RADIUS, '#a79d8e', '#61584d', 1.2, projection);
+
+  const psi = drivenAngle(theta);
+  const outputRotation = -psi;
+  const driverPitch = transformPoints(pitchOutline, theta, -A, 0);
+  const drivenPitch = transformPoints(pitchOutline, outputRotation, A, 0);
+  const driver = transformPoints(gearOutline, theta, -A, 0);
+  const driven = transformPoints(gearOutline, outputRotation, A, 0);
+
+  drawPath(ctx, driverPitch, null, 'rgba(150,60,35,0.35)', 1.1, projection);
+  drawPath(ctx, drivenPitch, null, 'rgba(35,80,150,0.35)', 1.1, projection);
+  drawPath(ctx, driver, 'rgba(217,79,50,0.74)', '#772d1f', 1.6, projection);
+  drawPath(ctx, driven, 'rgba(47,112,183,0.72)', '#183e68', 1.6, projection);
+
+  // Bores and focal pivots.
+  circlePath(ctx, -A, 0, BORE_RADIUS, '#ffffff', '#5a241a', 1.3, projection);
+  circlePath(ctx, A, 0, BORE_RADIUS, '#ffffff', '#173655', 1.3, projection);
+  circlePath(ctx, -A, 0, POST_RADIUS, '#b8b0a2', '#4e463d', 1, projection);
+  circlePath(ctx, A, 0, POST_RADIUS, '#b8b0a2', '#4e463d', 1, projection);
+
+  // Major-axis direction lines make the variable angular phase visible.
+  const dAxis = rotatePoint([A * (1 + ECC) * 0.82, 0], theta);
+  const oAxis = rotatePoint([A * (1 + ECC) * 0.82, 0], outputRotation);
+  line(ctx, -A, 0, -A + dAxis[0], dAxis[1], '#6f1e12', 2.3, projection);
+  line(ctx, A, 0, A + oAxis[0], oAxis[1], '#102f50', 2.3, projection);
+
+  // Exact centre-distance contact radius construction.
+  const r1 = focalRadius(theta);
+  const r2 = A * (1 - ECC * ECC) / (1 + ECC * Math.cos(psi));
+  const contactX = -A + r1;
+  line(ctx, -A, 0, contactX, 0, '#0b7a66', 1.5, projection, [5, 4]);
+  line(ctx, A, 0, A - r2, 0, '#0b7a66', 1.5, projection, [5, 4]);
+  circlePath(ctx, contactX, 0, 1.4 / scale, '#0b7a66', null, 0, projection);
+  line(ctx, -A, -49, A, -49, '#777', 1, projection);
+  text(ctx, 'C = 2a = 70 mm', cx, cy + 49 * scale + 15, '#555', 14, 'center');
+
+  text(ctx, 'driver (input)', 22, 24, '#772d1f', 15);
+  text(ctx, 'driven (output, counter-rotating)', 22, 45, '#183e68', 15);
+  text(ctx, 'green: instantaneous r₁ + r₂ = 2a construction', 22, 66, '#0b7a66', 14);
+  text(ctx, 'odd 25-tooth equal-arc spacing', w - 22, 24, '#555', 14, 'right');
+
+  // Lower explanatory strip.
+  ctx.fillStyle = '#fbf8f1';
+  ctx.fillRect(0, h - 67, w, 67);
+  ctx.strokeStyle = '#d6d0c4';
+  ctx.beginPath();
+  ctx.moveTo(0, h - 67);
+  ctx.lineTo(w, h - 67);
+  ctx.stroke();
+  const ratio = velocityRatio(theta);
+  text(ctx, `input θ ${degrees(theta).toFixed(2)}°   output magnitude ψ ${degrees(psi).toFixed(2)}°   ω₂/ω₁ ${ratio.toFixed(6)}×`, 24, h - 40, '#333', 16);
+  text(ctx, 'pitch curves roll tangent; scalloped demonstration teeth retain positive clearance', w - 24, h - 40, '#666', 14, 'right');
+}
+
+function degrees(rad) {
+  return rad * 180 / Math.PI;
+}
+
+function drawPlot(theta) {
+  const ctx = plotCtx;
+  const w = plot.width;
+  const h = plot.height;
+  ctx.clearRect(0, 0, w, h);
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, w, h);
+  const left = 58;
+  const right = w - 26;
+  const top = 22;
+  const bottom = h - 38;
+  const ratioMin = (1 - ECC) / (1 + ECC);
+  const ratioMax = (1 + ECC) / (1 - ECC);
+  const pad = 0.08 * (ratioMax - ratioMin);
+  const yMin = ratioMin - pad;
+  const yMax = ratioMax + pad;
+  const xFor = angle => left + (angle / TAU) * (right - left);
+  const yFor = ratio => bottom - ((ratio - yMin) / (yMax - yMin)) * (bottom - top);
+
+  ctx.strokeStyle = '#d6d0c4';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(left, top, right - left, bottom - top);
+  for (let i = 0; i <= 4; i++) {
+    const x = left + i * (right - left) / 4;
+    lineCanvas(ctx, x, top, x, bottom, '#ece5d9', 1);
+    text(ctx, `${i * 90}°`, x, bottom + 19, '#666', 12, 'center');
+  }
+  for (let i = 0; i <= 4; i++) {
+    const ratio = yMin + i * (yMax - yMin) / 4;
+    const y = yFor(ratio);
+    lineCanvas(ctx, left, y, right, y, '#ece5d9', 1);
+    text(ctx, ratio.toFixed(2), left - 9, y, '#666', 12, 'right');
+  }
+
+  function ratioCurve(fn, color, width) {
+    ctx.beginPath();
+    for (let i = 0; i <= 720; i++) {
+      const angle = TAU * i / 720;
+      const x = xFor(angle);
+      const y = yFor(fn(angle));
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.stroke();
+  }
+
+  ratioCurve(t => velocityRatio(t), '#2166ac', 2.4);
+  ratioCurve(t => 1 / velocityRatio(t), '#c27a19', 2.0);
+
+  const wrapped = ((theta % TAU) + TAU) % TAU;
+  const x = xFor(wrapped);
+  lineCanvas(ctx, x, top, x, bottom, '#111', 1.2, [5, 4]);
+  const ratio = velocityRatio(theta);
+  ctx.beginPath();
+  ctx.arc(x, yFor(ratio), 5, 0, TAU);
+  ctx.fillStyle = '#2166ac';
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(x, yFor(1 / ratio), 5, 0, TAU);
+  ctx.fillStyle = '#c27a19';
+  ctx.fill();
+
+  text(ctx, 'speed ratio ω₂/ω₁', left + 12, top + 17, '#2166ac', 13);
+  text(ctx, 'ideal torque ratio T₂/T₁', left + 170, top + 17, '#c27a19', 13);
+  text(ctx, `max/min swing ${Math.pow((1 + ECC) / (1 - ECC), 2).toFixed(6)}×`, right - 10, top + 17, '#555', 13, 'right');
+}
+
+function lineCanvas(ctx, x1, y1, x2, y2, color, width, dash) {
+  ctx.save();
+  if (dash) ctx.setLineDash(dash);
+  ctx.beginPath();
+  ctx.moveTo(x1, y1);
+  ctx.lineTo(x2, y2);
+  ctx.strokeStyle = color;
+  ctx.lineWidth = width;
+  ctx.stroke();
+  ctx.restore();
+}
+
+function svgPath(points, angle, tx, ty) {
+  const transformed = transformPoints(points, angle, tx, ty);
+  return transformed.map((p, i) => `${i ? 'L' : 'M'}${p[0].toFixed(4)},${(-p[1]).toFixed(4)}`).join(' ') + ' Z';
+}
+
+function exportSvgFrame(theta) {
+  const psi = drivenAngle(theta);
+  const outRot = -psi;
+  const minX = -105;
+  const maxX = 105;
+  const minY = -58;
+  const maxY = 58;
+  const width = maxX - minX;
+  const height = maxY - minY;
+  const driverD = svgPath(gearOutline, theta, -A, 0);
+  const drivenD = svgPath(gearOutline, outRot, A, 0);
+  const driverPitchD = svgPath(pitchOutline, theta, -A, 0);
+  const drivenPitchD = svgPath(pitchOutline, outRot, A, 0);
+  const svg = `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="${minX} ${minY} ${width} ${height}" width="1200" height="660">
+  <desc>EllipticalGearLab offline exported frame. Input angle ${degrees(theta).toFixed(4)} degrees; output magnitude ${degrees(psi).toFixed(4)} degrees. Units in the viewBox are millimetres.</desc>
+  <rect x="${minX}" y="${minY}" width="${width}" height="${height}" fill="white"/>
+  <rect x="${-PLATE.length/2}" y="${-PLATE.width/2}" width="${PLATE.length}" height="${PLATE.width}" fill="#e4ded2" stroke="#8f8678" stroke-width="0.45"/>
+  <circle cx="${-A}" cy="0" r="${POST_RADIUS}" fill="#b8b0a2" stroke="#555"/>
+  <circle cx="${A}" cy="0" r="${POST_RADIUS}" fill="#b8b0a2" stroke="#555"/>
+  <path d="${driverPitchD}" fill="none" stroke="#d94f32" stroke-opacity="0.35" stroke-width="0.35"/>
+  <path d="${drivenPitchD}" fill="none" stroke="#2f70b7" stroke-opacity="0.35" stroke-width="0.35"/>
+  <path d="${driverD}" fill="#d94f32" fill-opacity="0.74" stroke="#772d1f" stroke-width="0.4"/>
+  <path d="${drivenD}" fill="#2f70b7" fill-opacity="0.72" stroke="#183e68" stroke-width="0.4"/>
+  <circle cx="${-A}" cy="0" r="${BORE_RADIUS}" fill="white" stroke="#5a241a" stroke-width="0.35"/>
+  <circle cx="${A}" cy="0" r="${BORE_RADIUS}" fill="white" stroke="#173655" stroke-width="0.35"/>
+  <line x1="${-A}" y1="0" x2="${A}" y2="0" stroke="#0b7a66" stroke-width="0.25" stroke-dasharray="2 1"/>
+  <text x="${minX+4}" y="${minY+7}" font-family="sans-serif" font-size="5" fill="#333">EllipticalGearLab exported frame — θ=${degrees(theta).toFixed(2)}°</text>
+</svg>
+`;
+  const blob = new Blob([svg], { type: 'image/svg+xml' });
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(blob);
+  link.download = 'elliptical-gear-lab-frame.svg';
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+
+let inputAngle = 0;
+let playing = true;
+let lastTime = null;
+let demo = null;
+
+function inputRadiansPerSecond() {
+  const rpm = Number(speedInput.value);
+  return TAU * rpm / 60;
+}
+
+function updateReadouts() {
+  const psi = drivenAngle(inputAngle);
+  const ratio = velocityRatio(inputAngle);
+  const r1 = focalRadius(inputAngle);
+  const r2 = A * (1 - ECC * ECC) / (1 + ECC * Math.cos(psi));
+  thetaOut.textContent = `${degrees(inputAngle).toFixed(3)}°`;
+  psiOut.textContent = `${degrees(psi).toFixed(3)}°`;
+  ratioOut.textContent = `${ratio.toFixed(6)}×`;
+  torqueOut.textContent = `${(1 / ratio).toFixed(6)}×`;
+  centerOut.textContent = `${Math.abs(r1 + r2 - CENTER_DISTANCE).toExponential(3)} mm`;
+  const scrubDegrees = degrees(inputAngle) % 720;
+  scrubInput.value = scrubDegrees < 0 ? scrubDegrees + 720 : scrubDegrees;
+  scrubText.textContent = `${Number(scrubInput.value).toFixed(1)}°`;
+}
+
+function render() {
+  drawStage(inputAngle);
+  drawPlot(inputAngle);
+  updateReadouts();
+}
+
+function frame(time) {
+  if (lastTime === null) lastTime = time;
+  const dt = Math.min(0.08, (time - lastTime) / 1000);
+  lastTime = time;
+
+  if (demo) {
+    const elapsed = (time - demo.startTime) / 1000;
+    const remaining = Math.max(0, 30 - elapsed);
+    demoStatus.hidden = false;
+    demoStatus.textContent = `Judge demo running — ${remaining.toFixed(1)} s remaining (two input revolutions)`;
+    inputAngle = TAU * 2 * Math.min(1, elapsed / 30);
+    if (elapsed >= 30) {
+      endDemo(false);
+      playing = false;
+      playPauseButton.textContent = 'Play';
+    }
+  } else if (playing) {
+    inputAngle += inputRadiansPerSecond() * dt;
+  }
+  render();
+  requestAnimationFrame(frame);
+}
+
+function endDemo(cancelled) {
+  demo = null;
+  demoStatus.hidden = true;
+  cancelButton.disabled = true;
+  judgeButton.disabled = false;
+  replayDemo.disabled = false;
+  if (cancelled) {
+    playing = false;
+    playPauseButton.textContent = 'Play';
+  }
+}
+
+function startDemo() {
+  inputAngle = 0;
+  playing = false;
+  playPauseButton.textContent = 'Play';
+  demo = { startTime: performance.now() };
+  cancelButton.disabled = false;
+  judgeButton.disabled = true;
+  replayDemo.disabled = true;
+  demoStatus.hidden = false;
+}
+
+playPauseButton.addEventListener('click', () => {
+  if (demo) endDemo(true);
+  playing = !playing;
+  playPauseButton.textContent = playing ? 'Pause' : 'Play';
+});
+
+resetButton.addEventListener('click', () => {
+  if (demo) endDemo(true);
+  inputAngle = 0;
+  render();
+});
+
+exportButton.addEventListener('click', () => exportSvgFrame(inputAngle));
+judgeButton.addEventListener('click', startDemo);
+replayButton.addEventListener('click', startDemo);
+cancelButton.addEventListener('click', () => endDemo(true));
+
+speedInput.addEventListener('input', () => {
+  speedText.textContent = `${speedInput.value} input rpm`;
+});
+
+scrubInput.addEventListener('input', () => {
+  if (demo) endDemo(true);
+  playing = false;
+  playPauseButton.textContent = 'Play';
+  inputAngle = Number(scrubInput.value) * Math.PI / 180;
+  render();
+});
+
+render();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
