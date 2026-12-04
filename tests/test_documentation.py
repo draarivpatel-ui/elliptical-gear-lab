@@ -95,6 +95,18 @@ class TestDocumentationHonesty(unittest.TestCase):
             with self.subTest(token=token):
                 self.assertIn(token, self.html)
 
+    def test_html_accessibility_and_motion_hardening(self):
+        for token in (
+            "prefers-reduced-motion: reduce",
+            "configureCanvases",
+            "button:focus-visible",
+            'role="img"',
+            "aria-label=\"Animated plan-view mathematical render",
+            "aria-label=\"Line plot of speed ratio",
+        ):
+            with self.subTest(token=token):
+                self.assertIn(token, self.html)
+
 
 if __name__ == "__main__":
     unittest.main()

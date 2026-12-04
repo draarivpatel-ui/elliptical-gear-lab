@@ -69,6 +69,11 @@
   button.primary { background: var(--accent); border-color: var(--accent); color: white; }
   button.primary:hover { filter: brightness(0.94); }
   button:disabled { opacity: 0.45; cursor: not-allowed; }
+  button:focus-visible,
+  input:focus-visible {
+    outline: 3px solid var(--accent);
+    outline-offset: 2px;
+  }
   label { display: grid; gap: 5px; font-size: 0.92rem; color: var(--muted); }
   input[type="range"] { width: 100%; accent-color: var(--accent); }
   .readouts {
@@ -111,14 +116,13 @@
 <body>
 <header>
   <h1>EllipticalGearLab</h1>
-  <p>Offline interactive studio for a confocal focal-pivot elliptical gear pair. The input and output counter-rotate; plotted ratios are positive magnitudes. No network, font, library, image, or CDN dependency is used.</p>
 </header>
 <main>
   <div class="layout">
     <section class="card" aria-label="meshing gear animation and ratio plot">
       <h2>Meshing focal-pivot pair</h2>
-      <canvas id="stage" width="960" height="600"></canvas>
-      <canvas id="plot" width="960" height="230" aria-label="speed and torque ratio plot"></canvas>
+      <canvas id="stage" width="960" height="600" role="img" aria-label="Animated plan-view mathematical render of two counter-rotating elliptical gears on a dual-axle plate">Animated mathematical render of two counter-rotating elliptical gears on a dual-axle plate.</canvas>
+      <canvas id="plot" width="960" height="230" role="img" aria-label="Line plot of speed ratio and ideal torque ratio over one input revolution">Line plot of speed ratio and ideal torque ratio over one input revolution.</canvas>
     </section>
     <aside class="card" aria-label="studio controls">
       <h2>Studio controls</h2>
@@ -155,7 +159,7 @@
   </div>
 </main>
 <footer>
-  EllipticalGearLab is local-only. The exported SVG is generated in memory and downloaded by the browser without contacting a server.
+  EllipticalGearLab is local-only and uses no network, font, library, image, or CDN dependency. The input and output counter-rotate; plotted ratios are positive magnitudes. The exported SVG is generated in memory and downloaded by the browser without contacting a server.
 </footer>
 <script>
 'use strict';
@@ -194,6 +198,32 @@ const psiOut = document.getElementById('psiOut');
 const ratioOut = document.getElementById('ratioOut');
 const torqueOut = document.getElementById('torqueOut');
 const centerOut = document.getElementById('centerOut');
+
+const stageView = { width: 960, height: 600, compact: false };
+const plotView = { width: 960, height: 230, compact: false };
+
+function configureCanvas(canvas, context, view, wideRatio, compactRatio, mediumRatio) {
+  const cssWidth = Math.max(1, Math.round(canvas.clientWidth || 960));
+  const compact = cssWidth < 760;
+  const ratio = compact ? (cssWidth < 420 ? compactRatio : mediumRatio) : wideRatio;
+  const logicalHeight = Math.max(160, Math.round(cssWidth * ratio));
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const pixelWidth = Math.max(1, Math.round(cssWidth * dpr));
+  const pixelHeight = Math.max(1, Math.round(logicalHeight * dpr));
+  if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
+    canvas.width = pixelWidth;
+    canvas.height = pixelHeight;
+  }
+  context.setTransform(dpr, 0, 0, dpr, 0, 0);
+  view.width = cssWidth;
+  view.height = logicalHeight;
+  view.compact = compact;
+}
+
+function configureCanvases() {
+  configureCanvas(stage, stageCtx, stageView, 600 / 960, 1.02, 0.78);
+  configureCanvas(plot, plotCtx, plotView, 230 / 960, 0.62, 0.36);
+}
 
 function focalRadius(angle) {
   return A * (1 - ECC * ECC) / (1 - ECC * Math.cos(angle));
@@ -357,16 +387,22 @@ function text(ctx, value, x, y, color, size, align = 'left') {
 }
 
 function drawStage(theta) {
-  const w = stage.width;
-  const h = stage.height;
+  const w = stageView.width;
+  const h = stageView.height;
+  const compact = stageView.compact;
   const ctx = stageCtx;
   ctx.clearRect(0, 0, w, h);
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, w, h);
 
-  const scale = 4.55;
+  const stripHeight = compact ? 70 : 67;
+  const topReserve = compact ? 72 : 0;
+  const widthScale = 4.55 * Math.min(1, w / 960);
+  const scale = compact
+    ? Math.min(widthScale, (h - stripHeight - topReserve - 12) / PLATE.width)
+    : widthScale;
   const cx = w / 2;
-  const cy = 265;
+  const cy = compact ? topReserve + (h - stripHeight - topReserve) / 2 : h * (265 / 600);
   const projection = (x, y) => [cx + x * scale, cy - y * scale];
   projection.scale = scale;
 
@@ -417,25 +453,35 @@ function drawStage(theta) {
   line(ctx, -A, 0, contactX, 0, '#0b7a66', 1.5, projection, [5, 4]);
   line(ctx, A, 0, A - r2, 0, '#0b7a66', 1.5, projection, [5, 4]);
   circlePath(ctx, contactX, 0, 1.4 / scale, '#0b7a66', null, 0, projection);
-  line(ctx, -A, -49, A, -49, '#777', 1, projection);
-  text(ctx, 'C = 2a = 70 mm', cx, cy + 49 * scale + 15, '#555', 14, 'center');
-
-  text(ctx, 'driver (input)', 22, 24, '#772d1f', 15);
-  text(ctx, 'driven (output, counter-rotating)', 22, 45, '#183e68', 15);
-  text(ctx, 'green: instantaneous r₁ + r₂ = 2a construction', 22, 66, '#0b7a66', 14);
-  text(ctx, 'odd 25-tooth equal-arc spacing', w - 22, 24, '#555', 14, 'right');
+  if (!compact) {
+    line(ctx, -A, -49, A, -49, '#777', 1, projection);
+    text(ctx, 'C = 2a = 70 mm', cx, cy + 49 * scale + 15, '#555', 14, 'center');
+    text(ctx, 'driver (input)', 22, 24, '#772d1f', 15);
+    text(ctx, 'driven (output, counter-rotating)', 22, 45, '#183e68', 15);
+    text(ctx, 'green: instantaneous r₁ + r₂ = 2a construction', 22, 66, '#0b7a66', 14);
+    text(ctx, 'odd 25-tooth equal-arc spacing', w - 22, 24, '#555', 14, 'right');
+  } else {
+    text(ctx, 'driver (input)', 16, 18, '#772d1f', 13);
+    text(ctx, 'driven (output, counter-rotating)', 16, 37, '#183e68', 13);
+    text(ctx, 'green: r₁ + r₂ = 2a construction', 16, 56, '#0b7a66', 13);
+  }
 
   // Lower explanatory strip.
   ctx.fillStyle = '#fbf8f1';
-  ctx.fillRect(0, h - 67, w, 67);
+  ctx.fillRect(0, h - stripHeight, w, stripHeight);
   ctx.strokeStyle = '#d6d0c4';
   ctx.beginPath();
-  ctx.moveTo(0, h - 67);
-  ctx.lineTo(w, h - 67);
+  ctx.moveTo(0, h - stripHeight);
+  ctx.lineTo(w, h - stripHeight);
   ctx.stroke();
   const ratio = velocityRatio(theta);
-  text(ctx, `input θ ${degrees(theta).toFixed(2)}°   output magnitude ψ ${degrees(psi).toFixed(2)}°   ω₂/ω₁ ${ratio.toFixed(6)}×`, 24, h - 40, '#333', 16);
-  text(ctx, 'pitch curves roll tangent; scalloped demonstration teeth retain positive clearance', w - 24, h - 40, '#666', 14, 'right');
+  if (compact) {
+    text(ctx, `θ ${degrees(theta).toFixed(1)}°   ω₂/ω₁ ${ratio.toFixed(3)}×`, 16, h - 45, '#333', 14);
+    text(ctx, 'positive-clearance scalloped demo teeth', 16, h - 19, '#666', 12);
+  } else {
+    text(ctx, `input θ ${degrees(theta).toFixed(2)}°   output magnitude ψ ${degrees(psi).toFixed(2)}°   ω₂/ω₁ ${ratio.toFixed(6)}×`, 24, h - 40, '#333', 16);
+    text(ctx, 'pitch curves roll tangent; scalloped demonstration teeth retain positive clearance', w - 24, h - 40, '#666', 14, 'right');
+  }
 }
 
 function degrees(rad) {
@@ -444,15 +490,16 @@ function degrees(rad) {
 
 function drawPlot(theta) {
   const ctx = plotCtx;
-  const w = plot.width;
-  const h = plot.height;
+  const w = plotView.width;
+  const h = plotView.height;
+  const compact = plotView.compact;
   ctx.clearRect(0, 0, w, h);
   ctx.fillStyle = '#fff';
   ctx.fillRect(0, 0, w, h);
-  const left = 58;
-  const right = w - 26;
-  const top = 22;
-  const bottom = h - 38;
+  const left = compact ? 44 : 58;
+  const right = w - (compact ? 12 : 26);
+  const top = compact ? 52 : 22;
+  const bottom = h - (compact ? 31 : 38);
   const ratioMin = (1 - ECC) / (1 + ECC);
   const ratioMax = (1 + ECC) / (1 - ECC);
   const pad = 0.08 * (ratioMax - ratioMin);
@@ -505,9 +552,14 @@ function drawPlot(theta) {
   ctx.fillStyle = '#c27a19';
   ctx.fill();
 
-  text(ctx, 'speed ratio ω₂/ω₁', left + 12, top + 17, '#2166ac', 13);
-  text(ctx, 'ideal torque ratio T₂/T₁', left + 170, top + 17, '#c27a19', 13);
-  text(ctx, `max/min swing ${Math.pow((1 + ECC) / (1 - ECC), 2).toFixed(6)}×`, right - 10, top + 17, '#555', 13, 'right');
+  if (compact) {
+    text(ctx, 'speed ratio ω₂/ω₁', left, 17, '#2166ac', 12);
+    text(ctx, 'ideal torque ratio T₂/T₁', left, 36, '#c27a19', 12);
+  } else {
+    text(ctx, 'speed ratio ω₂/ω₁', left + 12, top + 17, '#2166ac', 13);
+    text(ctx, 'ideal torque ratio T₂/T₁', left + 170, top + 17, '#c27a19', 13);
+    text(ctx, `max/min swing ${Math.pow((1 + ECC) / (1 - ECC), 2).toFixed(6)}×`, right - 10, top + 17, '#555', 13, 'right');
+  }
 }
 
 function lineCanvas(ctx, x1, y1, x2, y2, color, width, dash) {
@@ -567,8 +619,9 @@ function exportSvgFrame(theta) {
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
 
+const reduceMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
 let inputAngle = 0;
-let playing = true;
+let playing = !reduceMotionQuery.matches;
 let lastTime = null;
 let demo = null;
 
@@ -626,7 +679,7 @@ function endDemo(cancelled) {
   demoStatus.hidden = true;
   cancelButton.disabled = true;
   judgeButton.disabled = false;
-  replayDemo.disabled = false;
+  replayButton.disabled = false;
   if (cancelled) {
     playing = false;
     playPauseButton.textContent = 'Play';
@@ -640,7 +693,7 @@ function startDemo() {
   demo = { startTime: performance.now() };
   cancelButton.disabled = false;
   judgeButton.disabled = true;
-  replayDemo.disabled = true;
+  replayButton.disabled = true;
   demoStatus.hidden = false;
 }
 
@@ -673,6 +726,32 @@ scrubInput.addEventListener('input', () => {
   render();
 });
 
+function pauseForReducedMotion() {
+  if (!reduceMotionQuery.matches) return;
+  if (demo) endDemo(true);
+  playing = false;
+  playPauseButton.textContent = 'Play';
+  render();
+}
+
+if (typeof reduceMotionQuery.addEventListener === 'function') {
+  reduceMotionQuery.addEventListener('change', pauseForReducedMotion);
+} else if (typeof reduceMotionQuery.addListener === 'function') {
+  reduceMotionQuery.addListener(pauseForReducedMotion);
+}
+
+let resizeFrame = null;
+window.addEventListener('resize', () => {
+  if (resizeFrame !== null) cancelAnimationFrame(resizeFrame);
+  resizeFrame = requestAnimationFrame(() => {
+    resizeFrame = null;
+    configureCanvases();
+    render();
+  });
+});
+
+configureCanvases();
+playPauseButton.textContent = playing ? 'Pause' : 'Play';
 render();
 requestAnimationFrame(frame);
 </script>

@@ -120,7 +120,7 @@ For each of 360 input poses, the audit:
 1. rotates the driver by `θ`;
 2. rotates the driven member by the physically signed angle `-ψ(θ)`;
 3. places the axle centres exactly `2a` apart;
-4. scans the actual polygonal STL outlines for transverse boundary crossings or containment;
+4. scans the generated 1200-segment outlines used to write the STL meshes for transverse boundary crossings or containment;
 5. records tangential contact separately rather than mislabelling it overlap.
 
 The machine-readable result is stored in `build/generation_manifest.json`.
