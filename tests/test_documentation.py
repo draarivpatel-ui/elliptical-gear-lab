@@ -74,6 +74,8 @@ class TestDocumentationHonesty(unittest.TestCase):
         self.assertNotIn("C:\\Users\\", manifest_text)
 
     def test_html_is_offline_only(self):
+        canonical_tag = '<link rel="canonical" href="' + CANONICAL_URL + '" />'
+        self.assertEqual(self.html.count(canonical_tag), 1)
         external_patterns = [
             r"<script[^>]+src=",
             r"<link[^>]+href=",
@@ -85,10 +87,11 @@ class TestDocumentationHonesty(unittest.TestCase):
             r"unpkg",
             r"jsdelivr",
         ]
+        html_without_canonical = self.html.replace(canonical_tag, "")
         for pattern in external_patterns:
             with self.subTest(pattern=pattern):
-                self.assertIsNone(re.search(pattern, self.html, flags=re.IGNORECASE))
-        remainder = self.html
+                self.assertIsNone(re.search(pattern, html_without_canonical, flags=re.IGNORECASE))
+        remainder = html_without_canonical
         for tag in SOCIAL_CARD_TAGS:
             self.assertEqual(remainder.count(tag), 1, tag)
             remainder = remainder.replace(tag, "")
